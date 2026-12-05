@@ -46,6 +46,7 @@ public class ExecutableItemsRef extends APIReference {
 
     @Override
     protected StackIdentifier convert() {
+        // Legacy references only carry the item ID, so no variables or usage are available here.
         return new ExecutableItemsStackIdentifier(manager, id);
     }
 

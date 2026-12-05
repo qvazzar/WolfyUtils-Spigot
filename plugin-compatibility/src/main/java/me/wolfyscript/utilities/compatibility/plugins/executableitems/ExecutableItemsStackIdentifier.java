@@ -3,9 +3,11 @@ package me.wolfyscript.utilities.compatibility.plugins.executableitems;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ssomar.score.api.executableitems.ExecutableItemsAPI;
+import com.ssomar.score.api.executableitems.config.ExecutableItemObjectInterface;
 import com.ssomar.score.api.executableitems.config.ExecutableItemsManagerInterface;
 import com.wolfyscript.utilities.KeyedStaticId;
 import com.wolfyscript.utilities.bukkit.dependency.PluginIntegrationDependencyResolver;
@@ -18,9 +20,16 @@ import com.wolfyscript.utilities.dependency.DependencyResolverSettings;
 import me.wolfyscript.utilities.compatibility.plugins.ExecutableItemsIntegration;
 import me.wolfyscript.utilities.util.NamespacedKey;
 import me.wolfyscript.utilities.util.inventory.ItemUtils;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 @KeyedStaticId(key = "executableitems")
@@ -33,21 +42,33 @@ public class ExecutableItemsStackIdentifier implements StackIdentifier {
     @JsonIgnore
     private final ExecutableItemsManagerInterface manager;
     private final String id;
+    private final Map<String, String> variables;
+    private final Integer usage;
 
     @JsonCreator
-    public ExecutableItemsStackIdentifier(@JsonProperty("id") String id) {
+    public ExecutableItemsStackIdentifier(@JsonProperty("id") String id, @JsonProperty("variables") Map<String, String> variables, @JsonProperty("usage") Integer usage) {
         this.manager = ExecutableItemsAPI.getExecutableItemsManager();
         this.id = id;
+        this.variables = immutableCopy(variables);
+        this.usage = usage;
     }
 
     public ExecutableItemsStackIdentifier(ExecutableItemsManagerInterface manager, String id) {
+        this(manager, id, Map.of(), null);
+    }
+
+    public ExecutableItemsStackIdentifier(ExecutableItemsManagerInterface manager, String id, Map<String, String> variables, Integer usage) {
         this.id = id;
         this.manager = manager;
+        this.variables = immutableCopy(variables);
+        this.usage = usage;
     }
 
     private ExecutableItemsStackIdentifier(ExecutableItemsStackIdentifier other) {
         this.id = other.id;
         this.manager = other.manager;
+        this.variables = other.variables;
+        this.usage = other.usage;
     }
 
     @JsonGetter("id")
@@ -55,15 +76,42 @@ public class ExecutableItemsStackIdentifier implements StackIdentifier {
         return id;
     }
 
+    @JsonGetter("variables")
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public Map<String, String> getVariables() {
+        return variables;
+    }
+
+    @JsonGetter("usage")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Integer getUsage() {
+        return usage;
+    }
+
     @Override
     public ItemStack stack(ItemCreateContext context) {
-        return manager.getExecutableItem(id).map(item -> item.buildItem(context.amount(), context.player())).orElseGet(()-> new ItemStack(Material.AIR));
+        return manager.getExecutableItem(id).map(item -> {
+            if (variables.isEmpty() && usage == null) {
+                return item.buildItem(context.amount(), context.player());
+            }
+            return item.buildItem(context.amount(), Optional.ofNullable(usage), context.player(), variables);
+        }).orElseGet(()-> new ItemStack(Material.AIR));
     }
 
     @Override
     public boolean matchesIgnoreCount(ItemStack other, boolean exact) {
         if (ItemUtils.isAirOrNull(other)) return false;
-        return manager.getExecutableItem(other).map(exeItem -> exeItem.getId().equals(id)).orElse(false);
+        if (!manager.getExecutableItem(other).map(exeItem -> exeItem.getId().equals(id)).orElse(false)) return false;
+        if (variables.isEmpty()) return true;
+        ExecutableItemObjectInterface itemObject = ExecutableItemsAPI.getExecutableItemObject(other);
+        if (itemObject == null || !itemObject.isValid()) return false;
+        Map<String, String> otherVariables = itemObject.getVariablesValues();
+        if (otherVariables == null) return false;
+        for (Map.Entry<String, String> variable : variables.entrySet()) {
+            String otherValue = otherVariables.get(variable.getKey());
+            if (otherValue == null || !matchesVariable(variable.getValue(), otherValue)) return false;
+        }
+        return true;
     }
 
     @Override
@@ -77,6 +125,29 @@ public class ExecutableItemsStackIdentifier implements StackIdentifier {
     @Override
     public NamespacedKey getNamespacedKey() {
         return ID;
+    }
+
+    private static Map<String, String> immutableCopy(Map<String, String> variables) {
+        if (variables == null || variables.isEmpty()) return Map.of();
+        return Collections.unmodifiableMap(new LinkedHashMap<>(variables));
+    }
+
+    private static boolean matchesVariable(String required, String actual) {
+        Double requiredValue = parseNumber(required);
+        Double actualValue = parseNumber(actual);
+        if (requiredValue != null && actualValue != null) {
+            return actualValue >= requiredValue;
+        }
+        return Objects.equals(required, actual);
+    }
+
+    private static Double parseNumber(String value) {
+        if (value == null) return null;
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     public static class Parser implements StackIdentifierParser<ExecutableItemsStackIdentifier>, LegacyParser<ExecutableItemsStackIdentifier> {
@@ -94,12 +165,31 @@ public class ExecutableItemsStackIdentifier implements StackIdentifier {
 
         @Override
         public Optional<ExecutableItemsStackIdentifier> from(ItemStack itemStack) {
-            return manager.getExecutableItem(itemStack).map(exeItem -> new ExecutableItemsStackIdentifier(manager, exeItem.getId()));
+            if (ItemUtils.isAirOrNull(itemStack)) return Optional.empty();
+            return manager.getExecutableItem(itemStack).map(exeItem -> {
+                Map<String, String> variables = Map.of();
+                Integer usage = null;
+                ExecutableItemObjectInterface itemObject = ExecutableItemsAPI.getExecutableItemObject(itemStack);
+                if (itemObject != null && itemObject.isValid()) {
+                    Map<String, String> itemVariables = itemObject.getVariablesValues();
+                    if (itemVariables != null) variables = itemVariables;
+                    usage = itemObject.getUsage();
+                }
+                return new ExecutableItemsStackIdentifier(manager, exeItem.getId(), variables, usage);
+            });
         }
 
         @Override
         public NamespacedKey getNamespacedKey() {
             return ID;
+        }
+
+        @Override
+        public DisplayConfiguration displayConfig() {
+            return new DisplayConfiguration.SimpleDisplayConfig(
+                    Component.text("ExecutableItems").color(NamedTextColor.GOLD).decorate(TextDecoration.BOLD),
+                    new DisplayConfiguration.MaterialIconSettings(Material.GOLDEN_SWORD)
+            );
         }
 
         @Override
