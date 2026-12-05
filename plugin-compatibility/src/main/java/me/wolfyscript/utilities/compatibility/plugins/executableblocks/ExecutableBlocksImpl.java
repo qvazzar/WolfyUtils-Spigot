@@ -30,6 +30,7 @@ public class ExecutableBlocksImpl extends PluginIntegrationAbstract implements E
         this.manager = ExecutableBlocksManager.getInstance();
         core.registerAPIReference(new ExecutableBlocksRef.Parser(this, manager));
         core.getRegistries().getStackIdentifierParsers().register(new ExecutableBlocksStackIdentifier.Parser(this, manager));
+        core.getRegistries().getStackIdentifierTypeRegistry().register(ExecutableBlocksStackIdentifier.class);
     }
 
     @Override
