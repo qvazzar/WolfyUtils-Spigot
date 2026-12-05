@@ -17,6 +17,7 @@ import com.wolfyscript.utilities.bukkit.world.items.reference.LegacyParser;
 import com.wolfyscript.utilities.bukkit.world.items.reference.StackIdentifier;
 import com.wolfyscript.utilities.bukkit.world.items.reference.StackIdentifierParser;
 import com.wolfyscript.utilities.dependency.DependencyResolverSettings;
+import me.wolfyscript.utilities.api.WolfyUtilCore;
 import me.wolfyscript.utilities.compatibility.plugins.ExecutableItemsIntegration;
 import me.wolfyscript.utilities.util.NamespacedKey;
 import me.wolfyscript.utilities.util.inventory.ItemUtils;
@@ -31,6 +32,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @KeyedStaticId(key = "executableitems")
 @DependencyResolverSettings(PluginIntegrationDependencyResolver.class)
@@ -38,6 +41,12 @@ import java.util.Optional;
 public class ExecutableItemsStackIdentifier implements StackIdentifier {
 
     public static final NamespacedKey ID = NamespacedKey.wolfyutilties("executableitems");
+
+    /**
+     * IDs of ExecutableItems that were already reported as missing, to avoid spamming the log
+     * when the same item is requested repeatedly (e.g. while rendering a recipe).
+     */
+    private static final Set<String> LOGGED_MISSING_IDS = ConcurrentHashMap.newKeySet();
 
     @JsonIgnore
     private final ExecutableItemsManagerInterface manager;
@@ -95,7 +104,16 @@ public class ExecutableItemsStackIdentifier implements StackIdentifier {
                 return item.buildItem(context.amount(), context.player());
             }
             return item.buildItem(context.amount(), Optional.ofNullable(usage), context.player(), variables);
-        }).orElseGet(()-> new ItemStack(Material.AIR));
+        }).orElseGet(() -> {
+            logMissingItem();
+            return new ItemStack(Material.AIR);
+        });
+    }
+
+    private void logMissingItem() {
+        if (LOGGED_MISSING_IDS.add(id)) {
+            WolfyUtilCore.getInstance().getLogger().warning("ExecutableItem '" + id + "' not found; using air instead");
+        }
     }
 
     @Override
