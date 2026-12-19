@@ -19,6 +19,14 @@ dependencies {
     compileOnly(libs.adventure.api)
     compileOnly(libs.adventure.platform.bukkit)
     compileOnly(libs.adventure.minimessage)
+
+    testImplementation(libs.io.papermc.paper)
+    testImplementation("org.mockito:mockito-core:${property("mockito_version")}")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 description = "core"

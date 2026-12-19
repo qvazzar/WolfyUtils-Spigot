@@ -207,6 +207,7 @@ public class InventoryAPI<C extends CustomCache> implements Listener {
 
     public void onClick(GuiHandler<C> guiHandler, GUIInventory<C> guiInventory, InventoryClickEvent event) {
         GuiWindow<C> guiWindow = guiInventory.getWindow();
+        if (guiWindow != null && guiWindow.interceptInteraction(guiHandler, guiInventory, event)) return;
         var inventory = guiInventory.inventory();
         event.setCancelled(true);
         if (guiWindow == null) return;
@@ -254,6 +255,8 @@ public class InventoryAPI<C extends CustomCache> implements Listener {
     }
 
     public void onDrag(GuiHandler<C> guiHandler, GUIInventory<C> guiInventory, InventoryDragEvent event) {
+        GuiWindow<C> window = guiInventory.getWindow();
+        if (window != null && window.interceptInteraction(guiHandler, guiInventory, event)) return;
         var inventory = guiInventory.inventory();
         if (event.getRawSlots().parallelStream().anyMatch(rawSlot -> !Objects.equals(event.getView().getInventory(rawSlot), inventory))) {
             event.setCancelled(true);
