@@ -235,6 +235,17 @@ public abstract class GuiWindow<C extends CustomCache> extends GuiMenuComponent<
     public abstract void onUpdateAsync(GuiUpdate<C> update);
 
     /**
+     * Handles a click or drag before the default button processing changes its cancellation state.
+     * A window that handles the event owns cancellation and any required inventory updates.
+     *
+     * @return true to skip button execution and the default window update
+     * @since 4.19.1.5-ELY
+     */
+    protected boolean interceptInteraction(GuiHandler<C> guiHandler, GUIInventory<C> guiInventory, InventoryInteractEvent event) {
+        return false;
+    }
+
+    /**
      * This method allows you to execute code when this window is closed and block players from closing the GUI.
      *
      * @param guiHandler   the gui handler that caused this close event.
